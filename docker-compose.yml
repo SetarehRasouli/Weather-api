@@ -13,6 +13,18 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  train:
+    build: ./train
+    profiles: ["train"]
+    environment:
+      DATABASE_URL: postgresql://weather:weather_pass@postgres:5432/weather
+    volumes:
+      - models:/models
+      - ./train:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:16
     environment:
@@ -37,4 +49,5 @@ services:
     restart: unless-stopped
 volumes:
   pgdata:
+  models:
   
