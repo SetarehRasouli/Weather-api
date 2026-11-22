@@ -1,3 +1,5 @@
 apscheduler>=3.10,<4
 requests
 psycopg[binary]
+pytest
+pytest-django
