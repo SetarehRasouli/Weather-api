@@ -2,3 +2,7 @@ Django>=5.1,<5.3
 djangorestframework
 psycopg[binary]
 gunicorn
+scikit-learn==1.9.1
+pandas
+numpy
+joblib

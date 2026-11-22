@@ -3,6 +3,8 @@ import os
 import requests
 import psycopg
 from apscheduler.schedulers.blocking import BlockingScheduler
+from datetime import datetime, timezone
+
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -50,7 +52,7 @@ def fetch_current_weather():
     response.raise_for_status()
     c = response.json()["current"]
     return {
-        # با timezone=UTC زمان بدون Z میاد، پس خودمون اضافه می‌کنیم
+       
         "recorded_at": c["time"] + "+00:00",
         "temperature": c["temperature_2m"],
         "humidity": c["relative_humidity_2m"],
@@ -67,6 +69,41 @@ def save_weather(weather):
         return cur.rowcount == 1
 
 
+def backfill_recent():
+    p = {
+        "latitude": params["latitude"],
+        "longitude": params["longitude"],
+        "hourly": "temperature_2m,relative_humidity_2m,surface_pressure,"
+                  "cloud_cover,wind_speed_10m,precipitation",
+        "past_days": 2,
+        "forecast_days": 1,
+        "timezone": "UTC",
+    }
+    r = requests.get(url, params=p, timeout=20)
+    r.raise_for_status()
+    h = r.json()["hourly"]
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00")
+    rows = []
+    for i, t in enumerate(h["time"]):
+        if t > now:
+            break
+        rows.append({
+            "recorded_at": t + "+00:00",
+            "temperature": h["temperature_2m"][i],
+            "humidity": h["relative_humidity_2m"][i],
+            "pressure": h["surface_pressure"][i],
+            "cloud_cover": h["cloud_cover"][i],
+            "wind_speed": h["wind_speed_10m"][i],
+            "precipitation": h["precipitation"][i],
+        })
+
+    with psycopg.connect(DATABASE_URL) as conn:
+        with conn.cursor() as cur:
+            cur.executemany(INSERT_SQL, rows)
+    logger.info(f"Backfill done: {len(rows)} hourly rows checked")
+
+
 def scheduler_weather():
     try:
         weather = fetch_current_weather()
@@ -80,8 +117,11 @@ def scheduler_weather():
 
 if __name__ == "__main__":
     init_db()
-    scheduler_weather()  # یه بار همون اول، بعد طبق زمان‌بندی
-
+    try:
+        backfill_recent()
+    except Exception:
+        logger.exception("Backfill failed; continuing with normal collection.")
+    scheduler_weather()
     scheduler = BlockingScheduler()
     scheduler.add_job(scheduler_weather, "interval", minutes=10)
     try:

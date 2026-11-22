@@ -1,13 +1,11 @@
 from django.shortcuts import render
-
-# Create your views here.
-
-
+from .forecasting import ForecastUnavailable, make_forecast
 from django.db import connection
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from .models import WeatherRecord
 from .serializers import WeatherRecordSerializer
+# Create your views here.
 
 @api_view(["GET"])
 def health(request):
@@ -43,5 +41,7 @@ def history(request):
 
 @api_view(["GET"])
 def forecast(request):
-
-    return Response({"detail": "Forcast is not available yet."}, status=501)
+    try:
+        return Response(make_forecast())
+    except ForecastUnavailable as e:
+        return Response({"detail": str(e)}, status=503)

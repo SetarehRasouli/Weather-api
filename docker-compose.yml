@@ -4,6 +4,7 @@ services:
     build: ./api
     volumes:
       - ./api:/app
+      - models:/models:ro
     environment:
       DATABASE_URL: postgresql://weather:weather_pass@postgres:5432/weather
     ports:
