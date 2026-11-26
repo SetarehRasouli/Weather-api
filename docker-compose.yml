@@ -1,12 +1,45 @@
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  collector:
+    build:
+      context: .
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
     volumes:
       - ./api:/app
       - models:/models:ro
-    environment:
-      DATABASE_URL: postgresql://weather:weather_pass@postgres:5432/weather
     ports:
       - "8000:8000"
     depends_on:
@@ -15,40 +48,21 @@ services:
     restart: unless-stopped
 
   train:
-    build: ./train
+    build:
+      context: ./train
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
     profiles: ["train"]
     environment:
-      DATABASE_URL: postgresql://weather:weather_pass@postgres:5432/weather
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
     volumes:
-      - models:/models
       - ./train:/app
+      - models:/models
     depends_on:
       postgres:
         condition: service_healthy
 
-  postgres:
-    image: postgres:16
-    environment:
-      POSTGRES_DB: weather
-      POSTGRES_USER: weather
-      POSTGRES_PASSWORD: weather_pass
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U weather -d weather"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  collector:
-    build: .
-    environment:
-      DATABASE_URL: postgresql://weather:weather_pass@postgres:5432/weather
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
 volumes:
   pgdata:
   models:
-  
